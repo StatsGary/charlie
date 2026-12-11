@@ -1,11 +1,11 @@
 # CHARLIE (Combined Alpha-weighted Random Forest Layered Inference Ensemble)
 
-![](https://github.com/StatsGary/charlie/blob/ab298651818191a6a8436c0f9e6b270c7236bc68/fig/CHARLIE_logo.png)
+![CHARLIE logo](fig/CHARLIE_logo.png)
 
-![GitHub Actions](https://github.com/StatsGary/charlie/actions/workflows/python-package.yml/badge.svg)
+[![GitHub Actions](https://github.com/StatsGary/charlie/actions/workflows/python-package.yml/badge.svg)](https://github.com/StatsGary/charlie/actions/workflows/python-package.yml)
 [![codecov](https://codecov.io/gh/StatsGary/charlie/branch/main/graph/badge.svg)](https://codecov.io/gh/StatsGary/charlie)
 
-[![PyPI version](https://badge.fury.io/py/charlie.svg)](https://pypi.org/project/charliepy/)
+[![PyPI version](https://badge.fury.io/py/charliepy.svg)](https://pypi.org/project/charliepy/)
 [![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/downloads/release/python-3100/)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3110/)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/release/python-3120/)
@@ -23,17 +23,29 @@ CHARLIE is an acronym that encapsulates the core process of this model. Standing
 Why it is really called CHARLIE? I am sure only my son knows that ❤️.
 
 
-## Importing CHARLIE to perform ensembling
+## Installation
 
-To import the package we go to the below:
+CHARLIE requires Python 3.10 or later. Install it from [PyPI](https://pypi.org/project/charliepy/):
 
 ```bash
 pip install charliepy
 ```
-This will get the project from PyPi: <some url> and then you can import the model using:
+
+The PyPI package is called `charliepy`, but you import it as `charlie`:
 
 ```python
 from charlie.models.ensemble import CHARLIE
+```
+
+Optional extras:
+
+| Extra | Installs | Needed for |
+| --- | --- | --- |
+| `viz` | `seaborn` | Forecast plots from `charlie.charlie_foresight.forecast_runner` |
+| `dev` | `pytest`, `pytest-cov`, `black`, `ruff` | Running the test suite and contributing |
+
+```bash
+pip install "charliepy[viz]"
 ```
 
 ## Overview
@@ -129,7 +141,7 @@ y = df['target'].values
 
 ### Split and scale 
 
-We will now split the data ino training and testing splits, ready to be used: 
+We will now split the data into training and testing splits, ready to be used:
 ```python
 # Split our data into train and test splits
 X_train, X_test, y_train, y_test = train_test_split(
@@ -169,7 +181,7 @@ print("=== Traditional Models ===")
 models = {
     "Logistic Regression": LogisticRegression(max_iter=200),
     "Random Forest": RandomForestClassifier(n_estimators=100, random_state=42),
-    "XGBoost": XGBClassifier(use_label_encoder=False)
+    "XGBoost": XGBClassifier(eval_metric="logloss")
 }
 
 for name, model in models.items():
@@ -177,7 +189,7 @@ for name, model in models.items():
     results.append(res)
 ```
 
-The loop at the end iterates through the model versions and finds appends the evaluated model results to the empty list. 
+The loop at the end iterates through the models and appends each model's evaluation results to the `results` list.
 
 ### Using CHARLIE
 
@@ -196,11 +208,11 @@ charlie.train_model(X_train, y_train, epochs=50, lr=0.001)
 
 The model will train, do the feature selection and then train the network, as outlined in the training section above. 
 
-Once trained, we can use the instantiated class to reveal the predict class method, this will be useful for using against our test set:
+Once trained, call `predict` on the test set. For classification it returns one blended score per class, so take the `argmax` to get class labels:
 
 ```python
 charlie_preds = charlie.predict(X_test)
-charlie_preds_binary = np.argmax(charlie_preds, axis=1
+charlie_preds_binary = np.argmax(charlie_preds, axis=1)
 ```
 Now we have the predictions, we will use the same metrics and append our results from the CHARLIE model and then do a model comparison:
 
@@ -212,9 +224,7 @@ results.append({"Model": "CHARLIE", "Accuracy": acc, "F1-score": f1})
 
 # Store results in DataFrame
 results_df = pd.DataFrame(results)
-results_df.sort_values(
-    by="F1-score", 
-    ascending=False).to_string(index=False)
+print(results_df.sort_values(by="F1-score", ascending=False).to_string(index=False))
 ```
 
 ### Compare CHARLIE to baseline models
@@ -243,9 +253,9 @@ plt.show()
 
 This produces the visualisation illustrated below:
 
-![](https://github.com/StatsGary/charlie/blob/ab298651818191a6a8436c0f9e6b270c7236bc68/fig/CHARLIE.png)
+![Model performance comparison](fig/CHARLIE.png)
 
-Due to combining our feature selector with a neural network, we can beat the standard Random Forest classifier on its own, as well as XGBoost, which shows the power of this approach, as `accuracy=0.9` and `F1-Score=0.869`.
+In this run, combining the Random Forest feature selector with a neural network beat both the standalone Random Forest and XGBoost, with `accuracy=0.9` and `F1-score=0.869`. Exact scores vary between runs because neural network training is stochastic. Pass `random_state` to `CHARLIE` and set `torch.manual_seed` for repeatable results.
 
 
 ## Cross-Validation with MultiModelCrossValidator
@@ -258,6 +268,7 @@ The `MultiModelCrossValidator` is a utility for performing cross-validation on m
 from sklearn.datasets import load_breast_cancer
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.metrics import roc_auc_score
+from charlie.models.cross_validation import MultiModelCrossValidator
 
 data = load_breast_cancer()
 X, y = data.data, data.target
@@ -352,21 +363,23 @@ These examples demonstrate how to use the ensembling functions provided by CHARL
 
 The `CharlieRFECV` class can be used to perform recursive feature elimination with cross-validation to select the most important features for your model.
 
+The default `scoring` is `roc_auc_score` on the positive-class probability, so it expects a **binary** target. For multiclass problems, pass your own `scoring` function.
+
 ```python
 import numpy as np
-from sklearn.datasets import load_iris
+from sklearn.datasets import load_breast_cancer
 from sklearn.ensemble import RandomForestClassifier
 from charlie.feature_selection.rfecv import CharlieRFECV
 
 # Load dataset
-data = load_iris()
+data = load_breast_cancer()
 X, y = data.data, data.target
 
 # Initialize the estimator
 estimator = RandomForestClassifier(n_estimators=100, random_state=42)
 
 # Initialize CharlieRFECV
-rfecv = CharlieRFECV(estimator=estimator, step=1, cv=5, scoring=None, min_features_to_select=1, verbose=1)
+rfecv = CharlieRFECV(estimator=estimator, step=5, cv=5, scoring=None, min_features_to_select=1, verbose=1)
 
 # Fit the model
 rfecv.fit(X, y)
@@ -429,11 +442,13 @@ It is designed for:
 - finance and capacity modelling
 - regulated or risk-sensitive environments
 
-It has an easy wrapper and will ensemble the best fitting model available. Let's use the flights forecast data to get started/
+It has an easy wrapper that ensembles the best-fitting models available. Let's use the airline passengers dataset to get started.
+
+Forecast plots need `seaborn`, so install the `viz` extra first: `pip install "charliepy[viz]"`.
 
 ### Load and prepare flight passenger data
 
-We will prepare the data for the forecast model and use the famous flight passnger dataset:
+We will prepare the data for the forecast model using the well-known airline passengers dataset:
 
 ```python
 import pandas as pd
@@ -466,17 +481,17 @@ print("Selected models:", list(result["models"].keys()))
 print("Ensemble weights:", result["ensemble_weights"])
 
 ```
- Here we specify the time horizon, there are many other inputs, to find out how to use them do `help(charle.charlie_foresight.forecast_runner)`.
+Here we only set the forecast `horizon`. `run_forecast` takes many other options, including the seasonal period, per-model keyword arguments, cross-validation settings and a custom model selector. Run `help(run_forecast)` to see them all.
 
- When the forecast has ran, we can expose a plot and the model results and weights, to get a plot you do this: 
+Once the forecast has run, `result` contains the fitted models, ensemble weights, preprocessor and a plotting function. To plot the forecast:
 
- ```python
- result['plot']()
- ```
+```python
+result["plot"]()
+```
 
- This will generate a plot, similar to hereunder:
+This generates a plot similar to the one below:
 
-![](fig/forecast.png)
+![Forecast plot](fig/forecast.png)
 
 ### Forecast on unseen data in production
 
@@ -534,9 +549,9 @@ plt.show()
 
 ```
 
-This produces an estimation way into the future to assess what may happen for planning: 
+This produces a longer-range estimate to help with planning:
 
-![](fig/recursive.png)
+![Recursive forecast plot](fig/recursive.png)
 
 ### Custom model selection using relative CV error
 
@@ -671,9 +686,9 @@ print(sarimax_pred[:3])
 print(ets_pred[:3])
 ```
 
-### Prophet model example (optional dependency)
+### Prophet model example
 
-`prophet` is optional. Install it first if you want to include Prophet in your experiments.
+`prophet` is installed with `charliepy`, so you can use `ProphetModel` directly.
 
 ```python
 from charlie.charlie_foresight.forecast_models.prophet import ProphetModel
@@ -710,3 +725,25 @@ print("MAE:", mae(y_true, y_pred))
 print("MAPE:", mape(y_true, y_pred))
 print("MASE:", mase(y_true, y_pred))
 ```
+
+## Development
+
+Clone the repository and install it in editable mode with the development and visualisation extras:
+
+```bash
+git clone https://github.com/StatsGary/charlie.git
+cd charlie
+pip install -e ".[dev,viz]"
+```
+
+Run the test suite with coverage:
+
+```bash
+pytest --cov=charlie --cov-report=term-missing
+```
+
+CI runs on every push and pull request to `main`. It tests Python 3.10–3.14 and runs `flake8` (syntax errors and undefined names), a `bandit` security scan (medium severity and above), and `pytest` with coverage uploaded to Codecov. See [`.github/workflows/python-package.yml`](.github/workflows/python-package.yml).
+
+## License
+
+CHARLIE is released under the [MIT License](LICENSE).
